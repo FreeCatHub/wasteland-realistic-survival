@@ -1,0 +1,9 @@
+{
+  "title": "星尘防线：废土少女",
+  "runtime": "Three.js geometry and Web Audio generated locally in index.html",
+  "bundled": [
+    {"path":"assets/Soldier.glb","license":"Existing project asset; verify upstream license before redistribution"}
+  ],
+  "procedural": ["anime heroine", "enemy variants", "rifle", "shotgun", "rocket launcher", "armored vehicle", "base", "wasteland props", "audio"],
+  "note": "The game does not require the GLB to boot. External CDN dependency is only Three.js; all gameplay assets are generated at runtime to keep GitHub Pages reliable."
+}
