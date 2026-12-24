@@ -1,157 +1,88 @@
 extends Node3D
-## 星尘防线：Godot 4 第一章运行框架
-## 所有外部模型和音频从 res://assets 加载；当前仓库不依赖 Three.js。
-
+## Godot 4 first-chapter vertical slice. No Three.js or remote assets.
 signal hud_changed
 signal message_changed(text: String)
+const SPEED=5.0
+const CHARACTERS=[{"name":"白凪·澪","role":"突击型","hp":110,"speed":5.7,"damage":1.15,"color":"#e8a4c4"},{"name":"绯月·遥","role":"狙击型","hp":90,"speed":4.6,"damage":2.4,"color":"#a8b7ed"},{"name":"岚堂·钢","role":"重装型","hp":160,"speed":3.8,"damage":1.4,"color":"#e4b46d"},{"name":"星野·医","role":"医疗型","hp":120,"speed":5.0,"damage":0.9,"color":"#9fe0d1"},{"name":"柊木·工","role":"工程型","hp":105,"speed":5.1,"damage":1.1,"color":"#d9b2ef"}]
+const WEAPONS=[{"name":"AR-7 星尘步枪","kind":"步枪","damage":1.0,"cooldown":.18,"mag":30,"range":18.0},{"name":"SMG-2 蜂鸟冲锋枪","kind":"冲锋枪","damage":.7,"cooldown":.09,"mag":40,"range":14.0},{"name":"SR-9 远望狙击枪","kind":"狙击枪","damage":4.0,"cooldown":.85,"mag":6,"range":32.0},{"name":"SG-4 破城霰弹枪","kind":"霰弹枪","damage":2.5,"cooldown":.7,"mag":8,"range":9.0},{"name":"PX-1 祈愿手枪","kind":"手枪","damage":1.2,"cooldown":.28,"mag":12,"range":16.0},{"name":"RL-1 天穹火箭炮","kind":"火箭炮","damage":8.0,"cooldown":1.2,"mag":1,"range":24.0}]
+const TYPES={"近战感染体":{"hp":4.0,"speed":2.0,"damage":7,"range":1.5,"color":"#c65d87"},"远程怪":{"hp":3.0,"speed":1.1,"damage":5,"range":9.0,"color":"#e1a55e"},"装甲怪":{"hp":13.0,"speed":.7,"damage":12,"range":1.8,"color":"#7182ad"},"Boss·裂脉巨像":{"hp":55.0,"speed":.45,"damage":20,"range":3.0,"color":"#e55486"}}
+@onready var player=$Player
+var character_index=0
+var weapon_index=0
+var hp=110.0
+var ammo=30
+var reserve_ammo=90
+var last_shot=-10.0
+var enemies:Array[Node3D]=[]
+var loot:Array[Node3D]=[]
+var objective="清理废墟"
+var mission_cleared=false
+var chapter_done=false
+var inventory={"废料":8,"晶体":3,"钢板":2,"医疗包":2,"燃料":1}
+var model:Node3D
 
-const PLAYER_SPEED := 5.5
-const ENEMY_SPEED := 1.8
-var hp := 100
-var ammo := 30
-var wave := 1
-var objective := "清除废墟中的敌人"
-var weapon_index := 0
-var weapons := [{"name":"星尘步枪", "damage":1, "cooldown":0.20}, {"name":"霰弹枪", "damage":3, "cooldown":0.65}, {"name":"天穹火箭炮", "damage":8, "cooldown":1.2}]
-var inventory := {"废料":8, "晶体":3, "医疗包":2, "燃料":1, "弹药":30}
-var enemies: Array[Node3D] = []
-var last_shot := -10.0
-var mission_cleared := false
-var glb_enemy_scene: PackedScene
-
-@onready var player: CharacterBody3D = $Player
-@onready var camera: Camera3D = $Player/Camera3D
-
-func _ready() -> void:
-    if ResourceLoader.exists("res://assets/Soldier.glb"):
-        glb_enemy_scene = load("res://assets/Soldier.glb")
-    _setup_environment()
-    _build_local_wasteland()
-    _spawn_wave()
-    message_changed.emit("星尘小队，先清除废墟，再回基地合成装备")
-    hud_changed.emit()
-
-func _physics_process(delta: float) -> void:
-    if not is_instance_valid(player): return
-    var input := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
-    player.velocity = Vector3(input.x, 0.0, input.y) * PLAYER_SPEED
-    player.move_and_slide()
-    player.position.x = clamp(player.position.x, -34.0, 34.0)
-    player.position.z = clamp(player.position.z, -34.0, 34.0)
-    if Input.is_action_just_pressed("fire"): fire()
-    if Input.is_action_just_pressed("interact"): collect_supplies()
-    if Input.is_action_just_pressed("open_inventory"): toggle_inventory()
-    if Input.is_key_pressed(KEY_Q):
-        if not get_meta("q_held", false): switch_weapon()
-        set_meta("q_held", true)
-    else:
-        set_meta("q_held", false)
-    if Input.is_key_pressed(KEY_C):
-        if not get_meta("c_held", false): craft_ammo()
-        set_meta("c_held", true)
-    else:
-        set_meta("c_held", false)
-    for enemy in enemies:
-        _update_enemy(enemy, delta)
-    if enemies.is_empty() and not mission_cleared:
-        mission_cleared = true
-        objective = "回到基地，按 I 查看背包，按 C 合成"
-        message_changed.emit("区域已清理！基地开放，按 C 合成资源")
-    hud_changed.emit()
-
-func fire() -> void:
-    var now := Time.get_ticks_msec() / 1000.0
-    var weapon: Dictionary = weapons[weapon_index]
-    if now - last_shot < float(weapon.cooldown): return
-    if ammo <= 0:
-        message_changed.emit("弹药不足，按 E 搜索废墟")
-        return
-    last_shot = now
-    ammo -= 1
-    inventory["弹药"] = max(0, int(inventory["弹药"]) - 1)
-    var target: Node3D = null
-    var best := 12.0
-    for enemy in enemies:
-        if is_instance_valid(enemy):
-            var distance := player.global_position.distance_to(enemy.global_position)
-            if distance < best:
-                target = enemy
-                best = distance
-    if target:
-        target.set_meta("hp", int(target.get_meta("hp")) - int(weapon.damage))
-        message_changed.emit("命中：" + str(weapon.name))
-        if int(target.get_meta("hp")) <= 0:
-            enemies.erase(target)
-            target.queue_free()
-            inventory["废料"] += 1
-    else:
-        message_changed.emit("射击：" + str(weapon.name))
-
-func switch_weapon() -> void:
-    weapon_index = (weapon_index + 1) % weapons.size()
-    message_changed.emit("装备：" + str(weapons[weapon_index].name))
-
-func collect_supplies() -> void:
-    inventory["废料"] += 2
-    inventory["晶体"] += 1
-    message_changed.emit("搜索废墟：获得废料 ×2、晶体 ×1")
-
-func craft_ammo() -> void:
-    if inventory["废料"] >= 2 and inventory["晶体"] >= 1:
-        inventory["废料"] -= 2; inventory["晶体"] -= 1; inventory["弹药"] += 10; ammo += 10
-        message_changed.emit("合成成功：弹药 ×10")
-    else: message_changed.emit("材料不足：需要废料 ×2、晶体 ×1")
-
-func craft_medkit() -> void:
-    if inventory["废料"] >= 3 and inventory["晶体"] >= 1:
-        inventory["废料"] -= 3; inventory["晶体"] -= 1; inventory["医疗包"] += 1
-        message_changed.emit("合成成功：医疗包 ×1")
-    else: message_changed.emit("材料不足：需要废料 ×3、晶体 ×1")
-
-func _update_enemy(enemy: Node3D, delta: float) -> void:
-    var direction := player.global_position - enemy.global_position
-    direction.y = 0
-    if direction.length() > 1.5:
-        enemy.position += direction.normalized() * ENEMY_SPEED * delta
-    elif randf() < delta * 0.7:
-        hp = max(0, hp - 5)
-        message_changed.emit("被感染体攻击！")
-
-func _spawn_wave() -> void:
-    for i in range(wave + 2):
-        var angle := TAU * float(i) / float(wave + 2)
-        var enemy := _make_enemy(Vector3(cos(angle) * 13.0, 0, sin(angle) * 13.0 - 8.0))
-        enemies.append(enemy)
-
-func _make_enemy(pos: Vector3) -> Node3D:
-    var enemy := Node3D.new()
-    enemy.name = "Infected_" + str(enemies.size())
-    enemy.position = pos
-    enemy.set_meta("hp", 3 + wave)
-    if glb_enemy_scene:
-        var imported := glb_enemy_scene.instantiate()
-        imported.scale = Vector3.ONE * 0.75
-        enemy.add_child(imported)
-    else:
-        var body := MeshInstance3D.new()
-        var mesh := CapsuleMesh.new(); mesh.height = 1.6; mesh.radius = 0.38
-        body.mesh = mesh
-        var material := StandardMaterial3D.new(); material.albedo_color = Color("#793f72"); material.metallic = 0.1
-        body.material_override = material; body.position.y = 1.0; enemy.add_child(body)
-        var eye := MeshInstance3D.new(); var eye_mesh := SphereMesh.new(); eye_mesh.radius = 0.08; eye_mesh.height = 0.16; eye.mesh = eye_mesh
-        var eye_mat := StandardMaterial3D.new(); eye_mat.albedo_color = Color("#ff466f"); eye.material_override = eye_mat; eye.position = Vector3(0,1.35,0.35); enemy.add_child(eye)
-    add_child(enemy); return enemy
-
-func _build_local_wasteland() -> void:
-    var ground := MeshInstance3D.new(); var plane := PlaneMesh.new(); plane.size = Vector2(80,80); ground.mesh = plane
-    var mat := StandardMaterial3D.new(); mat.albedo_color = Color("#4d5871"); ground.material_override = mat; add_child(ground)
-    for i in range(35):
-        var rock := MeshInstance3D.new(); var rock_mesh := BoxMesh.new(); rock_mesh.size = Vector3(randf_range(0.7,2.4),randf_range(0.4,1.5),randf_range(0.7,2.4)); rock.mesh=rock_mesh
-        var rock_mat := StandardMaterial3D.new(); rock_mat.albedo_color=Color("#30384e"); rock.material_override=rock_mat; rock.position=Vector3(randf_range(-32,32),rock_mesh.size.y/2,randf_range(-32,32)); add_child(rock)
-
-func _setup_environment() -> void:
-    var env := Environment.new(); env.background_mode = Environment.BG_COLOR; env.background_color = Color("#9aa8ca"); env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR; env.ambient_light_color = Color("#d9d5ff"); env.ambient_light_energy = 0.8
-    $WorldEnvironment.environment = env
-
-func toggle_inventory() -> void:
-    message_changed.emit("背包：" + str(inventory) + " | 武器：" + str(weapons[weapon_index].name) + " | Q切换 C合成")
+func _ready():
+ randomize(); _environment(); _chapter(); _apply_character(0); _wave(); message_changed.emit("第一章：灰烬回声｜清理废墟后前往撤离点"); hud_changed.emit()
+func _physics_process(delta):
+ var v=Input.get_vector("move_left","move_right","move_forward","move_back"); player.velocity=Vector3(v.x,0,v.y)*float(CHARACTERS[character_index].speed); player.move_and_slide(); player.position.x=clamp(player.position.x,-38.0,38.0); player.position.z=clamp(player.position.z,-38.0,38.0)
+ if Input.is_action_just_pressed("fire"): fire()
+ if Input.is_action_just_pressed("interact"): interact()
+ if Input.is_action_just_pressed("open_inventory"): message_changed.emit("背包："+str(inventory))
+ if Input.is_key_pressed(KEY_R) and not get_meta("r",false): reload_weapon()
+ set_meta("r",Input.is_key_pressed(KEY_R))
+ if Input.is_key_pressed(KEY_Q) and not get_meta("q",false): switch_weapon()
+ set_meta("q",Input.is_key_pressed(KEY_Q))
+ if Input.is_key_pressed(KEY_C) and not get_meta("c",false): craft_ammo()
+ set_meta("c",Input.is_key_pressed(KEY_C))
+ for e in enemies.duplicate():
+  if is_instance_valid(e): _enemy_tick(e,delta)
+ if enemies.is_empty() and not mission_cleared: mission_cleared=true; objective="前往北侧撤离点（E）"; message_changed.emit("废墟已清理！前往北侧蓝色撤离信标")
+ hud_changed.emit()
+func fire():
+ var w=WEAPONS[weapon_index]; var now=Time.get_ticks_msec()/1000.0
+ if now-last_shot<float(w.cooldown) or ammo<=0:return
+ last_shot=now; ammo-=1; var target=null; var best=float(w.range)
+ for e in enemies:
+  if is_instance_valid(e) and player.global_position.distance_to(e.global_position)<best: target=e; best=player.global_position.distance_to(e.global_position)
+ if target:
+  target.set_meta("hp",float(target.get_meta("hp"))-float(w.damage)*float(CHARACTERS[character_index].damage)); message_changed.emit("命中："+str(target.get_meta("type")))
+  if float(target.get_meta("hp"))<=0: _kill(target)
+ else: message_changed.emit("开火："+str(w.name))
+func reload_weapon():
+ var need=int(WEAPONS[weapon_index].mag)-ammo; var n=min(need,reserve_ammo); ammo+=n; reserve_ammo-=n; message_changed.emit("换弹完成：%d / %d"%[ammo,reserve_ammo])
+func switch_weapon(): weapon_index=(weapon_index+1)%WEAPONS.size(); ammo=min(ammo,int(WEAPONS[weapon_index].mag)); message_changed.emit("装备："+str(WEAPONS[weapon_index].name))
+func select_character(i):
+ if i<0 or i>=CHARACTERS.size():return
+ character_index=i; _apply_character(i); message_changed.emit("出击角色：%s（%s）"%[CHARACTERS[i].name,CHARACTERS[i].role])
+func interact():
+ for x in loot.duplicate():
+  if is_instance_valid(x) and player.global_position.distance_to(x.global_position)<3: inventory["废料"]+=int(x.get_meta("scrap")); inventory["晶体"]+=int(x.get_meta("crystal")); loot.erase(x); x.queue_free(); message_changed.emit("拾取补给：废料与晶体"); return
+ if mission_cleared and player.global_position.distance_to(Vector3(0,0,-30))<5: chapter_done=true; objective="第一章完成"; message_changed.emit("撤离成功！第一章：灰烬回声完成")
+ else: message_changed.emit("附近没有可交互目标")
+func craft_ammo():
+ if inventory["废料"]>=2 and inventory["晶体"]>=1: inventory["废料"]-=2; inventory["晶体"]-=1; reserve_ammo+=20; message_changed.emit("工作台：合成弹药 ×20")
+ else: message_changed.emit("材料不足：废料 ×2、晶体 ×1")
+func _enemy_tick(e,delta):
+ var d=player.global_position-e.global_position; d.y=0; var t=TYPES[str(e.get_meta("type"))]
+ if d.length()>float(t.range): e.position+=d.normalized()*float(t.speed)*delta
+ elif randf()<delta*.65: hp=max(0.0,hp-float(t.damage))
+func _kill(e): enemies.erase(e); _loot(e.position); e.queue_free(); message_changed.emit("击破："+str(e.get_meta("type")))
+func _wave():
+ for i in range(5): _enemy(Vector3(randf_range(-25,25),0,randf_range(-24,-8)),["近战感染体","近战感染体","远程怪","装甲怪","远程怪"][i])
+ _enemy(Vector3(0,0,-22),"Boss·裂脉巨像")
+func _enemy(p,t):
+ var e=Node3D.new(); e.position=p; e.set_meta("type",t); e.set_meta("hp",float(TYPES[t].hp)); e.add_child(_shape(TYPES[t].color,Vector3(.8,2.0,.8))); add_child(e); enemies.append(e)
+func _loot(p):
+ var x=MeshInstance3D.new(); var m=CylinderMesh.new(); m.top_radius=.25;m.bottom_radius=.35;m.height=.15;x.mesh=m;x.position=p+Vector3(0,.2,0);x.material_override=_mat("#76e1d0");x.set_meta("scrap",randi_range(1,3));x.set_meta("crystal",randi_range(0,1));add_child(x);loot.append(x)
+func _apply_character(i):
+ hp=CHARACTERS[i].hp; ammo=int(WEAPONS[weapon_index].mag)
+ if is_instance_valid(model):model.queue_free()
+ model=_shape(CHARACTERS[i].color,Vector3(.7,2.1,.7)); player.add_child(model)
+func _shape(color,size):
+ var root=Node3D.new();var body=MeshInstance3D.new();var mesh=CapsuleMesh.new();mesh.height=size.y;mesh.radius=size.x/2;body.mesh=mesh;body.position.y=size.y/2;body.material_override=_mat(color);root.add_child(body);return root
+func _chapter():
+ _box(Vector3(0,1,-34),Vector3(14,2,4),"#80627b");_box(Vector3(-12,1,-5),Vector3(7,2,6),"#59617b");_box(Vector3(15,1,-15),Vector3(6,2,5),"#58657d");_box(Vector3(0,.05,0),Vector3(5,.1,70),"#353d55");_box(Vector3(0,.7,-30),Vector3(1,1.4,1),"#69dce2")
+ for i in range(24):_box(Vector3(randf_range(-32,32),randf_range(.2,.8),randf_range(-28,25)),Vector3(randf_range(.5,2),randf_range(.4,1.5),randf_range(.5,2)),"#30384e")
+func _box(p,s,c):var x=MeshInstance3D.new();var m=BoxMesh.new();m.size=s;x.mesh=m;x.position=p;x.material_override=_mat(c);add_child(x)
+func _environment():var e=Environment.new();e.background_mode=Environment.BG_COLOR;e.background_color=Color("#9aa8ca");e.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR;e.ambient_light_energy=.85;$WorldEnvironment.environment=e
+func _mat(c):var m=StandardMaterial3D.new();m.albedo_color=Color(c);m.roughness=.82;return m

@@ -1,7 +1,3 @@
 # Godot 4 第一章
 
-这是项目的非 Three.js 运行路线。游戏逻辑位于 `scripts/game.gd`，界面位于 `scripts/ui.gd`，入口为 `scenes/main.tscn`。
-
-已实现：角色移动、敌人追击、波次、射击、三种武器、火箭炮伤害档位、背包数据、搜索废墟、合成资源、任务状态和基地前置流程。
-
-外部模型和音频必须放入 `assets/` 并记录许可证。当前 `Soldier.glb` 仅作为旧资源保留，不能在未核对上游许可证前宣称为最终分发资源。
+入口 `scenes/main.tscn`，逻辑 `scripts/game.gd`，HUD `scripts/ui.gd`。本版本优先完成真正可运行的第一章玩法，而不是网页 UI 原型。未核验授权的历史 GLB 不参与运行。
