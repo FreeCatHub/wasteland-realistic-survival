@@ -17,11 +17,14 @@ var inventory := {"废料":8, "晶体":3, "医疗包":2, "燃料":1, "弹药":30
 var enemies: Array[Node3D] = []
 var last_shot := -10.0
 var mission_cleared := false
+var glb_enemy_scene: PackedScene
 
 @onready var player: CharacterBody3D = $Player
 @onready var camera: Camera3D = $Player/Camera3D
 
 func _ready() -> void:
+    if ResourceLoader.exists("res://assets/Soldier.glb"):
+        glb_enemy_scene = load("res://assets/Soldier.glb")
     _setup_environment()
     _build_local_wasteland()
     _spawn_wave()
@@ -38,6 +41,16 @@ func _physics_process(delta: float) -> void:
     if Input.is_action_just_pressed("fire"): fire()
     if Input.is_action_just_pressed("interact"): collect_supplies()
     if Input.is_action_just_pressed("open_inventory"): toggle_inventory()
+    if Input.is_key_pressed(KEY_Q):
+        if not get_meta("q_held", false): switch_weapon()
+        set_meta("q_held", true)
+    else:
+        set_meta("q_held", false)
+    if Input.is_key_pressed(KEY_C):
+        if not get_meta("c_held", false): craft_ammo()
+        set_meta("c_held", true)
+    else:
+        set_meta("c_held", false)
     for enemy in enemies:
         _update_enemy(enemy, delta)
     if enemies.is_empty() and not mission_cleared:
@@ -115,13 +128,18 @@ func _make_enemy(pos: Vector3) -> Node3D:
     enemy.name = "Infected_" + str(enemies.size())
     enemy.position = pos
     enemy.set_meta("hp", 3 + wave)
-    var body := MeshInstance3D.new()
-    var mesh := CapsuleMesh.new(); mesh.height = 1.6; mesh.radius = 0.38
-    body.mesh = mesh
-    var material := StandardMaterial3D.new(); material.albedo_color = Color("#793f72"); material.metallic = 0.1
-    body.material_override = material; body.position.y = 1.0; enemy.add_child(body)
-    var eye := MeshInstance3D.new(); var eye_mesh := SphereMesh.new(); eye_mesh.radius = 0.08; eye_mesh.height = 0.16; eye.mesh = eye_mesh
-    var eye_mat := StandardMaterial3D.new(); eye_mat.albedo_color = Color("#ff466f"); eye.material_override = eye_mat; eye.position = Vector3(0,1.35,0.35); enemy.add_child(eye)
+    if glb_enemy_scene:
+        var imported := glb_enemy_scene.instantiate()
+        imported.scale = Vector3.ONE * 0.75
+        enemy.add_child(imported)
+    else:
+        var body := MeshInstance3D.new()
+        var mesh := CapsuleMesh.new(); mesh.height = 1.6; mesh.radius = 0.38
+        body.mesh = mesh
+        var material := StandardMaterial3D.new(); material.albedo_color = Color("#793f72"); material.metallic = 0.1
+        body.material_override = material; body.position.y = 1.0; enemy.add_child(body)
+        var eye := MeshInstance3D.new(); var eye_mesh := SphereMesh.new(); eye_mesh.radius = 0.08; eye_mesh.height = 0.16; eye.mesh = eye_mesh
+        var eye_mat := StandardMaterial3D.new(); eye_mat.albedo_color = Color("#ff466f"); eye.material_override = eye_mat; eye.position = Vector3(0,1.35,0.35); enemy.add_child(eye)
     add_child(enemy); return enemy
 
 func _build_local_wasteland() -> void:
@@ -136,4 +154,4 @@ func _setup_environment() -> void:
     $WorldEnvironment.environment = env
 
 func toggle_inventory() -> void:
-    message_changed.emit("背包：" + str(inventory) + " | 武器：" + str(weapons[weapon_index].name))
+    message_changed.emit("背包：" + str(inventory) + " | 武器：" + str(weapons[weapon_index].name) + " | Q切换 C合成")
