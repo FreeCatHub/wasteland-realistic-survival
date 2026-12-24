@@ -1,0 +1,1103 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>废土觉醒：场景增强版</title>
+
+<style>
+*{box-sizing:border-box}
+html,body{
+  margin:0;
+  overflow:hidden;
+  background:#101419;
+  color:#fff;
+  font-family:Arial,"Microsoft YaHei",sans-serif;
+  touch-action:none
+}
+#game,#hud{position:fixed;inset:0}
+#hud{pointer-events:none}
+.top{
+  display:flex;
+  justify-content:space-between;
+  padding:12px 14px;
+  text-shadow:0 2px 3px #000
+}
+.bar{
+  width:155px;
+  height:11px;
+  margin-top:4px;
+  border:1px solid #fff9;
+  border-radius:8px;
+  background:#0009;
+  overflow:hidden
+}
+.fill{height:100%;background:#c9473d}
+.xp{background:#d2a832}
+.panel{
+  position:absolute;
+  left:12px;
+  bottom:15px;
+  padding:8px 11px;
+  border-radius:10px;
+  background:#0009;
+  font-size:13px;
+  line-height:1.55
+}
+.weapon{
+  font-size:18px;
+  font-weight:bold
+}
+.cross{
+  position:absolute;
+  left:50%;
+  top:50%;
+  width:18px;
+  height:18px;
+  transform:translate(-50%,-50%)
+}
+.cross:before,
+.cross:after{
+  content:"";
+  position:absolute;
+  background:#fff
+}
+.cross:before{
+  width:2px;
+  height:18px;
+  left:8px
+}
+.cross:after{
+  width:18px;
+  height:2px;
+  top:8px
+}
+.message,.hint{
+  position:absolute;
+  left:50%;
+  transform:translateX(-50%);
+  padding:8px 12px;
+  border-radius:8px;
+  background:#101820dd;
+  white-space:nowrap;
+  opacity:0;
+  transition:.2s
+}
+.message{top:14%}
+.hint{top:56%}
+.show{opacity:1}
+.btn{
+  pointer-events:auto;
+  position:absolute;
+  display:grid;
+  place-items:center;
+  border:1px solid #fff9;
+  border-radius:50%;
+  background:#18232dcc;
+  font-weight:bold;
+  user-select:none
+}
+.fire{
+  right:24px;
+  bottom:40px;
+  width:82px;
+  height:82px;
+  background:#9d332dcc
+}
+.pickup{
+  right:122px;
+  bottom:70px;
+  width:58px;
+  height:58px
+}
+.switch{
+  right:25px;
+  bottom:138px;
+  width:58px;
+  height:58px
+}
+.joy{
+  pointer-events:auto;
+  position:absolute;
+  left:24px;
+  bottom:28px;
+  width:126px;
+  height:126px;
+  border:1px solid #fff5;
+  border-radius:50%;
+  background:#ffffff18
+}
+.knob{
+  position:absolute;
+  left:37px;
+  top:37px;
+  width:50px;
+  height:50px;
+  border-radius:50%;
+  background:#ffffff66
+}
+</style>
+</head>
+
+<body>
+<div id="game"></div>
+
+<div id="hud">
+  <div class="top">
+    <div>
+      生命
+      <div class="bar">
+        <div id="hp" class="fill" style="width:100%"></div>
+      </div>
+    </div>
+
+    <div style="text-align:right">
+      等级 <b id="lvl">1</b>
+      <div class="bar">
+        <div id="xp" class="fill xp" style="width:0%"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="cross"></div>
+
+  <div id="msg" class="message"></div>
+  <div id="hint" class="hint"></div>
+
+  <div class="panel">
+    <div id="gun" class="weapon">🔪 生存刀</div>
+    <div id="ammo">近战武器</div>
+    <div>左摇杆 / WASD：移动</div>
+    <div>拖动右侧：转动视角</div>
+  </div>
+
+  <div id="joy" class="joy">
+    <div id="knob" class="knob"></div>
+  </div>
+
+  <div id="fire" class="btn fire">开火</div>
+  <div id="pick" class="btn pickup">拾取</div>
+  <div id="swap" class="btn switch">换枪</div>
+</div>
+
+<script type="module">
+import * as THREE from
+"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js";
+import { GLTFLoader } from "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/loaders/GLTFLoader.js";
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x87979a);
+scene.fog = new THREE.Fog(0x87979a,28,115);
+const skyDome = new THREE.Mesh(
+  new THREE.SphereGeometry(110,24,12),
+  new THREE.MeshBasicMaterial({color:0x9fb0b0,side:THREE.BackSide})
+);
+scene.add(skyDome);
+
+const camera = new THREE.PerspectiveCamera(
+  68,
+  innerWidth / innerHeight,
+  .05,
+  180
+);
+
+camera.position.set(0,1.65,8);
+
+const renderer = new THREE.WebGLRenderer({
+  antialias:false
+});
+
+renderer.setPixelRatio(Math.min(devicePixelRatio,1.35));
+renderer.setSize(innerWidth,innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+document.querySelector("#game").appendChild(renderer.domElement);
+
+scene.add(new THREE.HemisphereLight(
+  0xdce9e3,
+  0x26332d,
+  2.35
+));
+scene.add(new THREE.AmbientLight(0x87958e,0.28));
+
+const sun = new THREE.DirectionalLight(
+  0xffdbad,
+  2.5
+);
+
+sun.position.set(-25,35,18);
+sun.castShadow = true;
+sun.shadow.mapSize.set(1024,1024);
+scene.add(sun);
+
+function material(color,roughness=1){
+  return new THREE.MeshStandardMaterial({
+    color,
+    roughness
+  });
+}
+
+function createBox(
+  x,y,z,
+  width,height,depth,
+  materialObject
+){
+  const mesh = new THREE.Mesh(
+    new THREE.BoxGeometry(width,height,depth),
+    materialObject
+  );
+
+  mesh.position.set(x,y,z);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+
+  scene.add(mesh);
+  return mesh;
+}
+
+function makeTexture(baseColor){
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 128;
+
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = baseColor;
+  ctx.fillRect(0,0,128,128);
+
+  for(let i=0;i<80;i++){
+    ctx.fillStyle =
+      "rgba(20,20,20,"+(0.08+Math.random()*.22)+")";
+
+    ctx.fillRect(
+      Math.random()*128,
+      Math.random()*128,
+      2+Math.random()*14,
+      2+Math.random()*14
+    );
+  }
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(8,8);
+
+  return texture;
+}
+
+function texturedMaterial(color){
+  return new THREE.MeshStandardMaterial({
+    map:makeTexture(color),
+    roughness:1
+  });
+}
+
+/* 地面 */
+const ground = new THREE.Mesh(
+  new THREE.PlaneGeometry(180,180,32,32),
+  texturedMaterial("#66705d")
+);
+
+ground.rotation.x = -Math.PI/2;
+const groundPositions = ground.geometry.attributes.position;
+for(let i=0;i<groundPositions.count;i++){
+  const gx=groundPositions.getX(i), gz=groundPositions.getY(i);
+  groundPositions.setZ(i,Math.sin(gx*.09)*.12+Math.cos(gz*.07)*.1);
+}
+ground.geometry.computeVertexNormals();
+ground.receiveShadow = true;
+scene.add(ground);
+
+/* 道路 */
+createBox(
+  0,.015,-10,
+  12,.03,75,
+  material(0x454947)
+);
+
+for(let z=-45;z<30;z+=6){
+  createBox(
+    0,.035,z,
+    .22,.02,3,
+    material(0xc0ad72)
+  );
+}
+
+/* 建筑 */
+function createBuilding(x,z,width,depth){
+  createBox(
+    x,2,z,
+    width,4,depth,
+    texturedMaterial("#706b5e")
+  );
+
+  createBox(
+    x,4.15,z,
+    width+.2,.3,depth+.2,
+    material(0x393e3d)
+  );
+
+  for(let i=-1;i<=1;i++){
+    createBox(
+      x+i*width*.27,
+      1.7,
+      z-depth/2-.03,
+      .9,1.35,.08,
+      material(0x18272b)
+    );
+  }
+}
+
+createBuilding(-10,-16,10,7);
+createBuilding(11,-20,8,7);
+
+createBox(
+  2,1.8,-19,
+  18,.3,1.1,
+  material(0x252928)
+);
+
+/* 油桶 */
+function createBarrel(x,z){
+  const barrel = new THREE.Mesh(
+    new THREE.CylinderGeometry(.42,.42,1.05,16),
+    material(0x52636a)
+  );
+
+  barrel.position.set(x,.53,z);
+  barrel.castShadow = true;
+  scene.add(barrel);
+
+  createBox(
+    x,.8,z-.43,
+    .55,.12,.04,
+    material(0xa6aa9e)
+  );
+}
+
+[
+  [-5,-13],
+  [5,-14],
+  [17,-17],
+  [-16,-24]
+].forEach(p=>createBarrel(p[0],p[1]));
+
+/* 木箱 */
+function createCrate(x,z){
+  createBox(
+    x,.45,z,
+    1.2,.9,1.2,
+    material(0x72583d)
+  );
+
+  createBox(
+    x,.91,z,
+    .08,.04,1.2,
+    material(0x30271e)
+  );
+
+  createBox(
+    x,.45,z,
+    .08,.92,.05,
+    material(0x30271e)
+  );
+}
+
+createCrate(-5,-19);
+createCrate(8,-25);
+createCrate(14,-12);
+
+/* 树木 */
+for(let i=0;i<45;i++){
+  const x = (Math.random()-.5)*95;
+  const z = (Math.random()-.5)*90;
+
+  if(Math.abs(x)<20 && z<5 && z>-35){
+    continue;
+  }
+
+  const height = 1.5+Math.random()*3;
+
+  createBox(
+    x,
+    height/2,
+    z,
+    .24,
+    height,
+    .24,
+    material(0x443b2d)
+  );
+
+  const crown = new THREE.Mesh(
+    new THREE.ConeGeometry(
+      .9+Math.random()*.7,
+      2.3+Math.random()*2,
+      7
+    ),
+    material(0x304c36)
+  );
+
+  crown.position.set(x,height+1,z);
+  crown.castShadow = true;
+  scene.add(crown);
+}
+
+/* 环境细节：碎石、草丛、废弃车辆和路灯 */
+function createPebble(x,z,scale){
+  const p=new THREE.Mesh(new THREE.DodecahedronGeometry(scale,0),material(0x77766b));
+  p.position.set(x,scale*.35,z); p.rotation.set(Math.random(),Math.random(),Math.random());
+  p.castShadow=true; scene.add(p);
+}
+for(let i=0;i<110;i++){
+  const x=(Math.random()-.5)*95,z=(Math.random()-.5)*90;
+  if(Math.abs(x)<8 && z>-40 && z<10) continue;
+  createPebble(x,z,.04+Math.random()*.16);
+}
+function createGrass(x,z){
+  const g=new THREE.Group();
+  for(let i=0;i<5;i++){
+    const blade=new THREE.Mesh(new THREE.ConeGeometry(.035,.35+Math.random()*.3,4),material(0x526b45));
+    blade.position.set((Math.random()-.5)*.25,.18,(Math.random()-.5)*.25);
+    blade.rotation.z=(Math.random()-.5)*.45; g.add(blade);
+  }
+  g.position.set(x,0,z); scene.add(g);
+}
+for(let i=0;i<90;i++){
+  const x=(Math.random()-.5)*90,z=(Math.random()-.5)*85;
+  if(Math.abs(x)<8 && z>-35 && z<5) continue;
+  createGrass(x,z);
+}
+function createWreck(x,z,rotation){
+  const g=new THREE.Group();
+  const body=new THREE.Mesh(new THREE.BoxGeometry(2.8,.65,1.35),material(0x3f4543)); body.position.y=.55; g.add(body);
+  const hood=new THREE.Mesh(new THREE.BoxGeometry(.8,.3,1.2),material(0x56544b)); hood.position.set(1.05,.9,0); g.add(hood);
+  for(const q of [[-1,.25,-.68],[.95,.25,-.68],[-1,.25,.68],[.95,.25,.68]]){
+    const wheel=new THREE.Mesh(new THREE.CylinderGeometry(.28,.28,.18,12),material(0x16191a));
+    wheel.rotation.x=Math.PI/2; wheel.position.set(q[0],q[1],q[2]); g.add(wheel);
+  }
+  g.position.set(x,0,z); g.rotation.y=rotation;
+  g.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;}}); scene.add(g);
+}
+createWreck(-5,-28,-.15); createWreck(7,-33,.25); createWreck(20,-8,-.4);
+function createLamp(x,z){
+  const pole=new THREE.Mesh(new THREE.CylinderGeometry(.06,.08,4.2,8),material(0x25292a)); pole.position.set(x,2.1,z); scene.add(pole);
+  const light=new THREE.PointLight(0xffc680,.55,10); light.position.set(x,4.2,z); scene.add(light);
+  const cap=new THREE.Mesh(new THREE.CylinderGeometry(.18,.12,.1,8),material(0x1e2324)); cap.position.set(x,4.15,z); scene.add(cap);
+}
+createLamp(-2,-12); createLamp(3,-27);
+
+/* 第一人称手臂和手枪 */
+const hands = new THREE.Group();
+camera.add(hands);
+scene.add(camera);
+
+const skin = material(0x98735d);
+const dark = material(0x171b1c,.72);
+const metal = material(0x6d7474,.22);
+
+const arm1 = createBox(
+  .34,-.32,-.65,
+  .23,.7,.23,
+  skin
+);
+
+const arm2 = createBox(
+  -.34,-.32,-.65,
+  .23,.7,.23,
+  skin
+);
+
+hands.add(arm1,arm2);
+
+const gunGroup = new THREE.Group();
+gunGroup.position.set(.17,-.28,-.85);
+
+const grip = createBox(
+  0,-.1,0,
+  .18,.45,.2,
+  dark
+);
+
+const slide = createBox(
+  0,.16,-.1,
+  .2,.16,.65,
+  metal
+);
+
+const barrel = createBox(
+  0,.16,-.48,
+  .13,.13,.3,
+  metal
+);
+
+const sight = createBox(0,.255,-.2,.045,.06,.12,material(0x111515));
+gunGroup.add(grip,slide,barrel,sight);
+hands.add(gunGroup);
+hands.visible = false;
+
+/* 可拾取物 */
+const items = [];
+
+function createItem(name,x,z,color,type){
+  const group = new THREE.Group();
+
+  const body = new THREE.Mesh(
+    new THREE.BoxGeometry(.48,.3,.7),
+    material(color)
+  );
+
+  body.position.y = .35;
+  group.add(body);
+
+  const label = new THREE.Mesh(
+    new THREE.BoxGeometry(.56,.05,.78),
+    material(0xe4cf75)
+  );
+
+  label.position.y = .52;
+  group.add(label);
+
+  group.position.set(x,0,z);
+
+  group.userData = {
+    name,
+    type,
+    picked:false
+  };
+
+  scene.add(group);
+  items.push(group);
+}
+
+createItem("手枪",-5,-19,0x30363a,"pistol");
+createItem("弹药",-14,-19,0xd19f31,"ammo");
+createItem("医疗包",8,-25,0xc83d36,"med");
+createItem("防护背心",14,-12,0x285174,"armor");
+
+/* 敌人：优先加载本地 GLB 人物资源，失败时使用内置备用模型 */
+const enemies = [];
+let glbEnemyTemplate = null;
+new GLTFLoader().load("./assets/Soldier.glb",g=>{ glbEnemyTemplate=g.scene; glbEnemyTemplate.scale.setScalar(.85); },undefined,()=>{});
+
+function createEnemy(x,z){
+  const group = new THREE.Group();
+
+  const body = new THREE.Mesh(
+    new THREE.CapsuleGeometry(.38,.72,5,10),
+    material(0x66796e)
+  );
+
+  body.position.y = 1.05;
+  group.add(body);
+
+  for(const side of [-1,1]){
+    const limb = new THREE.Mesh(
+      new THREE.CylinderGeometry(.09,.11,.8,8),
+      material(0x4c5d54)
+    );
+
+    limb.position.set(side*.33,.85,0);
+    limb.rotation.z = side*.3;
+    group.add(limb);
+  }
+
+  const head = new THREE.Mesh(
+    new THREE.SphereGeometry(.31,12,8),
+    material(0x8d9f86)
+  );
+
+  head.position.y = 1.72;
+  group.add(head);
+
+  const eyeMaterial = material(0xbb2929);
+
+  for(const side of [-1,1]){
+    const eye = new THREE.Mesh(
+      new THREE.SphereGeometry(.045,6,6),
+      eyeMaterial
+    );
+
+    eye.position.set(side*.11,1.76,.27);
+    group.add(eye);
+  }
+
+  group.position.set(x,0,z);
+
+  group.userData = {
+    hp:60,
+    speed:.85
+  };
+
+  scene.add(group);
+  enemies.push(group);
+  setTimeout(()=>{
+    if(!glbEnemyTemplate || !group.parent) return;
+    const model=glbEnemyTemplate.clone(true);
+    model.scale.setScalar(.72);
+    model.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;}});
+    group.clear();
+    group.add(model);
+  },1500);
+}
+
+createEnemy(7,2);
+createEnemy(-18,-5);
+createEnemy(18,-25);
+createEnemy(-20,12);
+
+/* 游戏状态 */
+let yaw = 0;
+let pitch = 0;
+let hp = 100;
+let xp = 0;
+let level = 1;
+let weapon = "knife";
+let ammo = 0;
+let nearbyItem = null;
+let lastAttack = 0;
+
+const keys = {};
+const joystick = {
+  x:0,
+  y:0
+};
+
+const ui = {
+  hp:document.querySelector("#hp"),
+  xp:document.querySelector("#xp"),
+  level:document.querySelector("#lvl"),
+  gun:document.querySelector("#gun"),
+  ammo:document.querySelector("#ammo"),
+  hint:document.querySelector("#hint"),
+  message:document.querySelector("#msg")
+};
+
+function updateUI(){
+  ui.hp.style.width = Math.max(0,hp)+"%";
+  ui.xp.style.width = xp+"%";
+  ui.level.textContent = level;
+
+  if(weapon === "knife"){
+    ui.gun.textContent = "🔪 生存刀";
+    ui.ammo.textContent = "近战武器";
+  }else{
+    ui.gun.textContent = "🔫 手枪";
+    ui.ammo.textContent = ammo+" / 24 发";
+  }
+}
+
+function showMessage(text){
+  ui.message.textContent = text;
+  ui.message.classList.add("show");
+
+  setTimeout(()=>{
+    ui.message.classList.remove("show");
+  },1700);
+}
+
+function forward(){
+  return new THREE.Vector3(
+    -Math.sin(yaw),
+    0,
+    -Math.cos(yaw)
+  );
+}
+
+/* 攻击 */
+function attack(){
+  const now = performance.now();
+
+  if(now-lastAttack<380){
+    return;
+  }
+
+  lastAttack = now;
+
+  if(weapon==="pistol" && ammo<1){
+    showMessage("没有子弹");
+    return;
+  }
+
+  if(weapon==="pistol"){
+    ammo--;
+    gunGroup.rotation.x = -.12;
+
+    setTimeout(()=>{
+      gunGroup.rotation.x = 0;
+    },90);
+  }
+
+  const direction = forward();
+  let hit = null;
+  let bestDistance = 10;
+
+  for(const enemy of enemies){
+    const distance =
+      enemy.position.distanceTo(camera.position);
+
+    const toEnemy = enemy.position
+      .clone()
+      .sub(camera.position)
+      .normalize();
+
+    if(
+      distance<bestDistance &&
+      direction.dot(toEnemy)>.83
+    ){
+      hit = enemy;
+      bestDistance = distance;
+    }
+  }
+
+  if(hit){
+    hit.userData.hp -= weapon==="knife" ? 28 : 60;
+
+    if(hit.userData.hp<=0){
+      scene.remove(hit);
+      enemies.splice(enemies.indexOf(hit),1);
+      xp += 35;
+
+      if(xp>=100){
+        xp -= 100;
+        level++;
+        hp = Math.min(120,hp+20);
+        showMessage("升级：生命值提升");
+      }else{
+        showMessage("击倒变异人");
+      }
+    }else{
+      showMessage("命中");
+    }
+  }
+
+  updateUI();
+}
+
+/* 拾取 */
+function pickup(){
+  if(!nearbyItem){
+    return;
+  }
+
+  if(
+    nearbyItem.position.distanceTo(camera.position)>3
+  ){
+    return;
+  }
+
+  const type = nearbyItem.userData.type;
+
+  nearbyItem.userData.picked = true;
+  scene.remove(nearbyItem);
+
+  if(type==="pistol"){
+    weapon = "pistol";
+    ammo = 6;
+    showMessage("拾取手枪");
+  }
+
+  if(type==="ammo"){
+    ammo = Math.min(24,ammo+12);
+    showMessage("拾取弹药");
+  }
+
+  if(type==="med"){
+    hp = Math.min(100,hp+35);
+    showMessage("使用医疗包");
+  }
+
+  if(type==="armor"){
+    hp = Math.min(120,hp+20);
+    showMessage("装备防护背心");
+  }
+
+  nearbyItem = null;
+  updateUI();
+}
+
+/* 移动 */
+function movePlayer(delta){
+  let x =
+    (keys.d?1:0) -
+    (keys.a?1:0) +
+    joystick.x;
+
+  let z =
+    (keys.s?1:0) -
+    (keys.w?1:0) +
+    joystick.y;
+
+  const length = Math.hypot(x,z);
+
+  if(length>1){
+    x /= length;
+    z /= length;
+  }
+
+  const f = forward();
+
+  const right = new THREE.Vector3(
+    Math.cos(yaw),
+    0,
+    -Math.sin(yaw)
+  );
+
+  const speed = 4.1;
+
+  camera.position.x +=
+    (f.x*(-z)+right.x*x)*speed*delta;
+
+  camera.position.z +=
+    (f.z*(-z)+right.z*x)*speed*delta;
+
+  camera.position.x =
+    Math.max(-48,Math.min(48,camera.position.x));
+
+  camera.position.z =
+    Math.max(-48,Math.min(48,camera.position.z));
+
+  camera.rotation.set(pitch,yaw,0,"YXZ");
+
+  hands.visible = weapon==="pistol";
+}
+
+/* 敌人 AI */
+function updateEnemies(delta){
+  for(const enemy of enemies){
+    const direction = camera.position
+      .clone()
+      .sub(enemy.position);
+
+    direction.y = 0;
+
+    const distance = direction.length();
+
+    if(distance<22){
+      direction.normalize();
+
+      enemy.position.addScaledVector(
+        direction,
+        enemy.userData.speed*delta
+      );
+
+      enemy.lookAt(
+        camera.position.x,
+        enemy.position.y,
+        camera.position.z
+      );
+    }
+
+    if(
+      distance<1.3 &&
+      Math.random()<delta*.75
+    ){
+      hp -= 8;
+
+      if(hp<=0){
+        hp = 100;
+        camera.position.set(0,1.65,8);
+        showMessage("你倒下了，回到避难所");
+      }
+
+      updateUI();
+    }
+  }
+}
+
+/* 游戏循环 */
+let lastTime = 0;
+
+function animate(time){
+  const delta = Math.min(
+    .05,
+    (time-lastTime)/1000 || 0
+  );
+
+  lastTime = time;
+
+  movePlayer(delta);
+  updateEnemies(delta);
+
+  nearbyItem = null;
+  let shortest = 3;
+
+  for(const item of items){
+    if(item.userData.picked){
+      continue;
+    }
+
+    const distance =
+      item.position.distanceTo(camera.position);
+
+    if(distance<shortest){
+      shortest = distance;
+      nearbyItem = item;
+    }
+  }
+
+  if(nearbyItem){
+    ui.hint.textContent =
+      "拾取："+nearbyItem.userData.name;
+
+    ui.hint.classList.add("show");
+  }else{
+    ui.hint.classList.remove("show");
+  }
+
+  renderer.render(scene,camera);
+  requestAnimationFrame(animate);
+}
+
+/* 电脑控制 */
+addEventListener("keydown",event=>{
+  const key = event.key.toLowerCase();
+  keys[key] = true;
+
+  if(event.key===" "){
+    event.preventDefault();
+    attack();
+  }
+
+  if(key==="e"){
+    pickup();
+  }
+
+  if(key==="q"){
+    weapon = weapon==="knife" ? "pistol" : "knife";
+    updateUI();
+  }
+});
+
+addEventListener("keyup",event=>{
+  keys[event.key.toLowerCase()] = false;
+});
+
+/* 屏幕按钮 */
+document.querySelector("#fire")
+  .addEventListener("pointerdown",attack);
+
+document.querySelector("#pick")
+  .addEventListener("pointerdown",pickup);
+
+document.querySelector("#swap")
+  .addEventListener("pointerdown",()=>{
+    weapon = weapon==="knife" ? "pistol" : "knife";
+    updateUI();
+  });
+
+/* 虚拟摇杆 */
+const joystickElement =
+  document.querySelector("#joy");
+
+const knob =
+  document.querySelector("#knob");
+
+let joystickPointer = null;
+
+joystickElement.addEventListener("pointerdown",event=>{
+  joystickPointer = event.pointerId;
+  joystickElement.setPointerCapture(joystickPointer);
+  updateJoystick(event);
+});
+
+joystickElement.addEventListener("pointermove",event=>{
+  if(event.pointerId===joystickPointer){
+    updateJoystick(event);
+  }
+});
+
+joystickElement.addEventListener("pointerup",()=>{
+  joystickPointer = null;
+  joystick.x = 0;
+  joystick.y = 0;
+  knob.style.transform = "translate(0,0)";
+});
+
+function updateJoystick(event){
+  const rect = joystickElement.getBoundingClientRect();
+
+  let x =
+    event.clientX -
+    rect.left -
+    rect.width/2;
+
+  let y =
+    event.clientY -
+    rect.top -
+    rect.height/2;
+
+  const max = 48;
+  const distance = Math.hypot(x,y);
+
+  if(distance>max){
+    x = x/distance*max;
+    y = y/distance*max;
+  }
+
+  joystick.x = x/max;
+  joystick.y = y/max;
+
+  knob.style.transform =
+    `translate(${x}px,${y}px)`;
+}
+
+/* 鼠标/触摸转向 */
+let lookPointer = null;
+let lastX = 0;
+let lastY = 0;
+
+renderer.domElement.addEventListener(
+  "pointerdown",
+  event=>{
+    if(event.clientX<180) return;
+    if(event.clientY>innerHeight-180) return;
+
+    lookPointer = event.pointerId;
+    lastX = event.clientX;
+    lastY = event.clientY;
+
+    renderer.domElement.setPointerCapture(lookPointer);
+  }
+);
+
+renderer.domElement.addEventListener(
+  "pointermove",
+  event=>{
+    if(event.pointerId!==lookPointer){
+      return;
+    }
+
+    const dx = event.clientX-lastX;
+    const dy = event.clientY-lastY;
+
+    lastX = event.clientX;
+    lastY = event.clientY;
+
+    yaw -= dx*.006;
+    pitch -= dy*.006;
+
+    pitch = Math.max(
+      -1.3,
+      Math.min(1.3,pitch)
+    );
+  }
+);
+
+renderer.domElement.addEventListener(
+  "pointerup",
+  ()=>{
+    lookPointer = null;
+  }
+);
+
+/* 窗口适配 */
+addEventListener("resize",()=>{
+  camera.aspect = innerWidth/innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth,innerHeight);
+});
+
+updateUI();
+showMessage("探索废弃加油站，寻找武器");
+requestAnimationFrame(animate);
+</script>
+</body>
+</html>
