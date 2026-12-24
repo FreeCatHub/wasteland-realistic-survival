@@ -20,6 +20,9 @@ var mission_cleared=false
 var chapter_done=false
 var inventory={"废料":8,"晶体":3,"钢板":2,"医疗包":2,"燃料":1}
 var model:Node3D
+var projectiles:Array[Node3D]=[]
+var weapon_levels={"AR-7 星尘步枪":1,"SMG-2 蜂鸟冲锋枪":1,"SR-9 远望狙击枪":1,"SG-4 破城霰弹枪":1,"PX-1 祈愿手枪":1,"RL-1 天穹火箭炮":1}
+var boss_phase=1
 var player_state := "待机"
 var state_timer := 0.0
 var defeat_shown := false
@@ -35,6 +38,8 @@ func _physics_process(delta):
  var v=Input.get_vector("move_left","move_right","move_forward","move_back"); player_state="跑步" if v.length()>0.1 else "待机"; player.velocity=Vector3(v.x,0,v.y)*float(CHARACTERS[character_index].speed); player.move_and_slide(); player.position.x=clamp(player.position.x,-38.0,38.0); player.position.z=clamp(player.position.z,-38.0,38.0)
  if Input.is_action_just_pressed("fire"): fire()
  if Input.is_action_just_pressed("use_medkit"): use_medkit()
+ if Input.is_key_pressed(KEY_U) and not get_meta("u",false): upgrade_weapon()
+ set_meta("u",Input.is_key_pressed("KEY_U"))
  if Input.is_action_just_pressed("interact"): interact()
  if Input.is_action_just_pressed("open_inventory"): message_changed.emit("背包："+str(inventory))
  if Input.is_key_pressed(KEY_R) and not get_meta("r",false): reload_weapon()
@@ -45,18 +50,41 @@ func _physics_process(delta):
  set_meta("c",Input.is_key_pressed(KEY_C))
  for e in enemies.duplicate():
   if is_instance_valid(e): _enemy_tick(e,delta)
+ for shot in projectiles.duplicate():
+  if is_instance_valid(shot): _projectile_tick(shot,delta)
  if enemies.is_empty() and not mission_cleared: mission_cleared=true; objective="前往北侧撤离点（E）"; message_changed.emit("废墟已清理！前往北侧蓝色撤离信标")
  hud_changed.emit()
 func fire():
  var w=WEAPONS[weapon_index]; var now=Time.get_ticks_msec()/1000.0
  if now-last_shot<float(w.cooldown) or ammo<=0:return
- last_shot=now; ammo-=1; player_state="射击"; state_timer=0.0; var target=null; var best=float(w.range)
+ last_shot=now; ammo-=1; player_state="射击"; state_timer=0.0
+ var damage=float(w.damage)*float(CHARACTERS[character_index].damage)*(1.0+0.15*(int(weapon_levels[w.name])-1))
+ if w.kind=="霰弹枪":
+  for pellet in range(6): _hitscan(damage/2.0,float(w.range),pellet)
+ elif w.kind=="火箭炮": projectiles.append(_projectile(player.global_position,Vector3(0,0,-1),damage,"rocket"))
+ else: _hitscan(damage,float(w.range),0)
+ message_changed.emit("开火：%s Lv.%d"%[w.name,weapon_levels[w.name]])
+func _hitscan(damage:float, reach:float, _spread:float):
+ var target=null; var best=reach
  for e in enemies:
   if is_instance_valid(e) and player.global_position.distance_to(e.global_position)<best: target=e; best=player.global_position.distance_to(e.global_position)
  if target:
-  target.set_meta("hp",float(target.get_meta("hp"))-float(w.damage)*float(CHARACTERS[character_index].damage)); message_changed.emit("命中："+str(target.get_meta("type")))
+  target.set_meta("hp",float(target.get_meta("hp"))-damage)
+  if str(target.get_meta("type"))=="Boss·裂脉巨像" and float(target.get_meta("hp"))<28.0 and boss_phase==1: boss_phase=2; message_changed.emit("Boss 进入第二阶段：裂脉暴走")
   if float(target.get_meta("hp"))<=0: _kill(target)
- else: message_changed.emit("开火："+str(w.name))
+func _projectile(pos:Vector3, direction:Vector3, damage:float, kind:String)->Node3D:
+ var shot=MeshInstance3D.new(); var mesh=SphereMesh.new(); mesh.radius=.16; mesh.height=.32; shot.mesh=mesh; shot.position=pos+Vector3(0,1,0); shot.material_override=_mat("#ffb84d"); shot.set_meta("velocity",direction.normalized()*12.0); shot.set_meta("damage",damage); shot.set_meta("kind",kind); add_child(shot); return shot
+func _projectile_tick(shot:Node3D, delta:float):
+ shot.position+=Vector3(shot.get_meta("velocity"))*delta
+ if str(shot.get_meta("kind"))=="rocket":
+  for e in enemies.duplicate():
+   if is_instance_valid(e) and shot.position.distance_to(e.position)<1.2: e.set_meta("hp",float(e.get_meta("hp"))-float(shot.get_meta("damage"))*1.5); if float(e.get_meta("hp"))<=0:_kill(e); projectiles.erase(shot); shot.queue_free(); return
+ if shot.position.distance_to(player.position)<1.0: hp=max(0.0,hp-float(shot.get_meta("damage"))); projectiles.erase(shot); shot.queue_free(); return
+ if abs(shot.position.x)>45 or abs(shot.position.z)>45: projectiles.erase(shot); shot.queue_free()
+func upgrade_weapon():
+ var name=WEAPONS[weapon_index].name
+ if inventory["钢板"]>=2 and inventory["晶体"]>=2 and int(weapon_levels[name])<3: inventory["钢板"]-=2; inventory["晶体"]-=2; weapon_levels[name]+=1; message_changed.emit("武器升级：%s Lv.%d"%[name,weapon_levels[name]])
+ else: message_changed.emit("升级需要钢板×2、晶体×2，最高 Lv.3")
 func use_medkit():
  if inventory["医疗包"] > 0 and hp > 0.0 and hp < float(CHARACTERS[character_index].hp):
   inventory["医疗包"] -= 1; hp=min(float(CHARACTERS[character_index].hp),hp+35.0); message_changed.emit("使用医疗包：生命恢复")
@@ -81,6 +109,7 @@ func craft_ammo():
 func _enemy_tick(e,delta):
  var d=player.global_position-e.global_position; d.y=0; var t=TYPES[str(e.get_meta("type"))]
  if d.length()>float(t.range): e.position+=d.normalized()*float(t.speed)*delta
+ elif str(e.get_meta("type"))=="远程怪" and randf()<delta*.7: projectiles.append(_projectile(e.position,d,float(t.damage),"enemy"))
  elif randf()<delta*.65: hp=max(0.0,hp-float(t.damage))
 func _kill(e): enemies.erase(e); _loot(e.position); e.queue_free(); message_changed.emit("击破："+str(e.get_meta("type")))
 func _wave():
