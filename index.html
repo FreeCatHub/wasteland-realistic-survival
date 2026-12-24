@@ -484,53 +484,58 @@ function createLamp(x,z){
 }
 createLamp(-2,-12); createLamp(3,-27);
 
-/* 第一人称手臂和手枪 */
+/* 第一人称真实比例手臂、双手握持手枪 */
 const hands = new THREE.Group();
 camera.add(hands);
 scene.add(camera);
 
-const skin = material(0x98735d);
+const skin = material(0xb98268,.82);
+const skinDark = material(0x855b4b,.9);
+const sleeve = texturedMaterial("#303b3b");
+const sleeveCuff = material(0x1b2425,.95);
 const dark = material(0x171b1c,.72);
-const metal = material(0x6d7474,.22);
+const metal = material(0x687274,.22);
+const blackMetal = material(0x252b2c,.3);
 
-const arm1 = createBox(
-  .34,-.32,-.65,
-  .23,.7,.23,
-  skin
-);
+function weaponBox(parent, x,y,z, w,h,d, mat, bevel=0){
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);
+  mesh.position.set(x,y,z);
+  mesh.castShadow = true;
+  parent.add(mesh);
+  return mesh;
+}
 
-const arm2 = createBox(
-  -.34,-.32,-.65,
-  .23,.7,.23,
-  skin
-);
+// 手臂从画面底部伸出，前臂交叉到握枪位置；袖口和皮肤用不同材质区分
+const leftSleeve = weaponBox(hands,-.37,-.43,-.56,.31,.72,.31,sleeve);
+const rightSleeve = weaponBox(hands,.37,-.43,-.56,.31,.72,.31,sleeve);
+const leftCuff = weaponBox(hands,-.25,-.13,-.73,.27,.12,.28,sleeveCuff);
+const rightCuff = weaponBox(hands,.25,-.13,-.73,.27,.12,.28,sleeveCuff);
+const leftForearm = weaponBox(hands,-.12,-.18,-.78,.24,.48,.25,skin);
+const rightForearm = weaponBox(hands,.12,-.18,-.78,.24,.48,.25,skin);
+leftForearm.rotation.z=-.22; rightForearm.rotation.z=.22;
 
-hands.add(arm1,arm2);
-
+// 枪械：套筒、抛壳口、准星、枪管、扳机护圈、弹匣和握把
 const gunGroup = new THREE.Group();
-gunGroup.position.set(.17,-.28,-.85);
+gunGroup.position.set(.06,-.02,-1.02);
+const grip = weaponBox(gunGroup,0,-.16,.02,.22,.52,.24,dark);
+grip.rotation.x=-.14;
+const gripPanel = weaponBox(gunGroup,.115,-.16,.02,.025,.38,.18,blackMetal);
+const frame = weaponBox(gunGroup,0,.08,-.02,.29,.14,.62,blackMetal);
+const slide = weaponBox(gunGroup,0,.19,-.12,.25,.16,.7,metal);
+const ejection = weaponBox(gunGroup,.132,.205,-.13,.012,.06,.2,dark);
+const barrel = weaponBox(gunGroup,0,.18,-.55,.14,.13,.28,metal);
+const frontSight = weaponBox(gunGroup,0,.295,-.38,.045,.07,.07,material(0xb7c4a4));
+const rearSight = weaponBox(gunGroup,0,.29,-.02,.12,.06,.07,material(0x111515));
+const triggerGuard = new THREE.Mesh(new THREE.TorusGeometry(.105,.018,6,12,Math.PI),blackMetal);
+triggerGuard.rotation.x=Math.PI/2; triggerGuard.position.set(0,.015,-.03); gunGroup.add(triggerGuard);
+const magazine = weaponBox(gunGroup,0,-.38,.02,.16,.12,.18,blackMetal);
+gunGroup.add(grip,gripPanel,frame,slide,ejection,barrel,frontSight,rearSight,triggerGuard,magazine);
 
-const grip = createBox(
-  0,-.1,0,
-  .18,.45,.2,
-  dark
-);
-
-const slide = createBox(
-  0,.16,-.1,
-  .2,.16,.65,
-  metal
-);
-
-const barrel = createBox(
-  0,.16,-.48,
-  .13,.13,.3,
-  metal
-);
-
-const sight = createBox(0,.255,-.2,.045,.06,.12,material(0x111515));
-gunGroup.add(grip,slide,barrel,sight);
-hands.add(gunGroup);
+// 两只手包住握把：主手在后，辅助手从左侧托住枪身
+const triggerHand = weaponBox(hands,.08,-.10,-.91,.28,.26,.27,skin);
+const supportHand = weaponBox(hands,-.13,-.03,-.91,.27,.25,.3,skinDark);
+triggerHand.rotation.z=-.12; supportHand.rotation.z=.18;
+hands.add(gunGroup,triggerHand,supportHand);
 hands.visible = false;
 
 /* 可拾取物 */
@@ -653,6 +658,35 @@ let weapon = "knife";
 let ammo = 0;
 let nearbyItem = null;
 let lastAttack = 0;
+let lastStep = 0;
+let audioContext = null;
+
+function getAudio(){
+  if(!audioContext){ audioContext = new (window.AudioContext||window.webkitAudioContext)(); }
+  if(audioContext.state === "suspended") audioContext.resume();
+  return audioContext;
+}
+function tone(type,frequency,duration,gainValue){
+  const ac=getAudio();
+  const now=ac.currentTime;
+  const osc=ac.createOscillator();
+  const gain=ac.createGain();
+  const filter=ac.createBiquadFilter();
+  osc.type=type; osc.frequency.setValueAtTime(frequency,now);
+  filter.type="lowpass"; filter.frequency.value=type==="square"?900:1800;
+  gain.gain.setValueAtTime(gainValue,now);
+  gain.gain.exponentialRampToValueAtTime(.001,now+duration);
+  osc.connect(filter); filter.connect(gain); gain.connect(ac.destination);
+  osc.start(now); osc.stop(now+duration+.02);
+}
+function footstep(){
+  tone("sine",105,.09,.055);
+  tone("triangle",55,.13,.045);
+}
+function gunshot(){
+  tone("square",75,.12,.18);
+  tone("sawtooth",145,.08,.08);
+}
 
 const keys = {};
 const joystick = {
@@ -718,6 +752,7 @@ function attack(){
 
   if(weapon==="pistol"){
     ammo--;
+    gunshot();
     gunGroup.rotation.x = -.12;
 
     setTimeout(()=>{
@@ -854,6 +889,10 @@ function movePlayer(delta){
   camera.position.z =
     Math.max(-48,Math.min(48,camera.position.z));
 
+  if(length>.12 && performance.now()-lastStep>390){
+    footstep();
+    lastStep=performance.now();
+  }
   camera.rotation.set(pitch,yaw,0,"YXZ");
 
   hands.visible = weapon==="pistol";
@@ -948,6 +987,7 @@ function animate(time){
 
 /* 电脑控制 */
 addEventListener("keydown",event=>{
+  getAudio();
   const key = event.key.toLowerCase();
   keys[key] = true;
 
@@ -972,7 +1012,7 @@ addEventListener("keyup",event=>{
 
 /* 屏幕按钮 */
 document.querySelector("#fire")
-  .addEventListener("pointerdown",attack);
+  .addEventListener("pointerdown",()=>{ getAudio(); attack(); });
 
 document.querySelector("#pick")
   .addEventListener("pointerdown",pickup);
