@@ -26,3 +26,4 @@ move_right={"deadzone":0.5,"events":[Object(InputEventKey,"physical_keycode":68)
 fire={"deadzone":0.5,"events":[Object(InputEventMouseButton,"button_index":1)]}
 interact={"deadzone":0.5,"events":[Object(InputEventKey,"physical_keycode":69)]}
 open_inventory={"deadzone":0.5,"events":[Object(InputEventKey,"physical_keycode":73)]}
+use_medkit={"deadzone":0.5,"events":[Object(InputEventKey,"physical_keycode":72)]}

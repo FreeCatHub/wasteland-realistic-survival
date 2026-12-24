@@ -20,12 +20,21 @@ var mission_cleared=false
 var chapter_done=false
 var inventory={"废料":8,"晶体":3,"钢板":2,"医疗包":2,"燃料":1}
 var model:Node3D
+var player_state := "待机"
+var state_timer := 0.0
+var defeat_shown := false
 
 func _ready():
  randomize(); _environment(); _chapter(); _apply_character(0); _wave(); message_changed.emit("第一章：灰烬回声｜清理废墟后前往撤离点"); hud_changed.emit()
 func _physics_process(delta):
- var v=Input.get_vector("move_left","move_right","move_forward","move_back"); player.velocity=Vector3(v.x,0,v.y)*float(CHARACTERS[character_index].speed); player.move_and_slide(); player.position.x=clamp(player.position.x,-38.0,38.0); player.position.z=clamp(player.position.z,-38.0,38.0)
+ state_timer += delta
+ if hp <= 0.0:
+  if not defeat_shown: defeat_shown=true; player_state="倒地"; message_changed.emit("小队失去战斗能力！按 Enter 重新开始")
+  if Input.is_key_pressed(KEY_ENTER) and not get_meta("enter",false): reset_chapter()
+  set_meta("enter",Input.is_key_pressed(KEY_ENTER)); hud_changed.emit(); return
+ var v=Input.get_vector("move_left","move_right","move_forward","move_back"); player_state="跑步" if v.length()>0.1 else "待机"; player.velocity=Vector3(v.x,0,v.y)*float(CHARACTERS[character_index].speed); player.move_and_slide(); player.position.x=clamp(player.position.x,-38.0,38.0); player.position.z=clamp(player.position.z,-38.0,38.0)
  if Input.is_action_just_pressed("fire"): fire()
+ if Input.is_action_just_pressed("use_medkit"): use_medkit()
  if Input.is_action_just_pressed("interact"): interact()
  if Input.is_action_just_pressed("open_inventory"): message_changed.emit("背包："+str(inventory))
  if Input.is_key_pressed(KEY_R) and not get_meta("r",false): reload_weapon()
@@ -41,14 +50,21 @@ func _physics_process(delta):
 func fire():
  var w=WEAPONS[weapon_index]; var now=Time.get_ticks_msec()/1000.0
  if now-last_shot<float(w.cooldown) or ammo<=0:return
- last_shot=now; ammo-=1; var target=null; var best=float(w.range)
+ last_shot=now; ammo-=1; player_state="射击"; state_timer=0.0; var target=null; var best=float(w.range)
  for e in enemies:
   if is_instance_valid(e) and player.global_position.distance_to(e.global_position)<best: target=e; best=player.global_position.distance_to(e.global_position)
  if target:
   target.set_meta("hp",float(target.get_meta("hp"))-float(w.damage)*float(CHARACTERS[character_index].damage)); message_changed.emit("命中："+str(target.get_meta("type")))
   if float(target.get_meta("hp"))<=0: _kill(target)
  else: message_changed.emit("开火："+str(w.name))
+func use_medkit():
+ if inventory["医疗包"] > 0 and hp > 0.0 and hp < float(CHARACTERS[character_index].hp):
+  inventory["医疗包"] -= 1; hp=min(float(CHARACTERS[character_index].hp),hp+35.0); message_changed.emit("使用医疗包：生命恢复")
+ else: message_changed.emit("无法使用医疗包")
+func reset_chapter():
+ get_tree().reload_current_scene()
 func reload_weapon():
+ player_state="换弹"; state_timer=0.0
  var need=int(WEAPONS[weapon_index].mag)-ammo; var n=min(need,reserve_ammo); ammo+=n; reserve_ammo-=n; message_changed.emit("换弹完成：%d / %d"%[ammo,reserve_ammo])
 func switch_weapon(): weapon_index=(weapon_index+1)%WEAPONS.size(); ammo=min(ammo,int(WEAPONS[weapon_index].mag)); message_changed.emit("装备："+str(WEAPONS[weapon_index].name))
 func select_character(i):
@@ -71,10 +87,11 @@ func _wave():
  for i in range(5): _enemy(Vector3(randf_range(-25,25),0,randf_range(-24,-8)),["近战感染体","近战感染体","远程怪","装甲怪","远程怪"][i])
  _enemy(Vector3(0,0,-22),"Boss·裂脉巨像")
 func _enemy(p,t):
- var e=Node3D.new(); e.position=p; e.set_meta("type",t); e.set_meta("hp",float(TYPES[t].hp)); e.add_child(_shape(TYPES[t].color,Vector3(.8,2.0,.8))); add_child(e); enemies.append(e)
+ var e=Node3D.new(); e.position=p; e.set_meta("type",t); e.set_meta("hp",float(TYPES[t].hp)); e.add_child(_shape(TYPES[t].color,Vector3(.8,2.0,.8))); var hit=CollisionShape3D.new(); var capsule=CapsuleShape3D.new(); capsule.radius=.4; capsule.height=2.0; hit.shape=capsule; e.add_child(hit); add_child(e); enemies.append(e)
 func _loot(p):
  var x=MeshInstance3D.new(); var m=CylinderMesh.new(); m.top_radius=.25;m.bottom_radius=.35;m.height=.15;x.mesh=m;x.position=p+Vector3(0,.2,0);x.material_override=_mat("#76e1d0");x.set_meta("scrap",randi_range(1,3));x.set_meta("crystal",randi_range(0,1));add_child(x);loot.append(x)
 func _apply_character(i):
+ defeat_shown=false; player_state="待机"
  hp=CHARACTERS[i].hp; ammo=int(WEAPONS[weapon_index].mag)
  if is_instance_valid(model):model.queue_free()
  model=_shape(CHARACTERS[i].color,Vector3(.7,2.1,.7)); player.add_child(model)
