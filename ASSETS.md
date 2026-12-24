@@ -1,11 +1,4 @@
-# 资源清单
+# 资源说明
 
-## Soldier.glb
-- 来源：three.js 官方 examples
-- URL：https://github.com/mrdoob/three.js/blob/dev/examples/models/gltf/Soldier.glb
-- 用途：敌人角色原型
-- 说明：使用前请核对上游仓库与模型许可；本文件仅记录来源。
-
-## 可替换 PBR 资源
-- Poly Haven：https://polyhaven.com/ （CC0 资源）
-- ambientCG：https://ambientcg.com/ （CC0 资源）
+- `assets/Soldier.glb`：项目中的敌人角色模型。请保持其来源与授权说明随项目一起分发。
+- 第一人称手臂、手枪、脚步声和枪声由 `index.html` 内的 Three.js 几何体与 Web Audio 程序实时生成，不包含需要额外下载的第三方素材。
